@@ -5,7 +5,7 @@
 #include "chain.h"
 
 //declare a new chain, allocate memories and initialize the chain
-Chain::Chain(double bt, int ng, int* ns, int* nm, int** pd, int*** seqm, int start, int end, double* statf, vector<missSnp>* miss, int*** snps):
+Chain::Chain(double bt, int ng, int* ns, int* nm, int** pd, int*** seqm, int start, int end, double* statf, vector<missSnp>* miss, int*** snps, long seed):
 beta(bt), nGraphs(ng), nSeq(ns), nMarkers(nm), phyDis(pd), seqMatrix(seqm), startInterv(start), endInterv(end), statFreq(statf), missing(miss), SNPs(snps)
 {
 	//allocate memory
@@ -34,7 +34,7 @@ beta(bt), nGraphs(ng), nSeq(ns), nMarkers(nm), phyDis(pd), seqMatrix(seqm), star
 	numAcc = new int[NC];
 
 	gslr = gsl_rng_alloc(gsl_rng_taus2);
-	gsl_rng_set(gslr, time(NULL)+beta);
+	gsl_rng_set(gslr, seed);
 
 	initializeChain();
 }

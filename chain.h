@@ -108,7 +108,7 @@ private:
 	gsl_rng* gslr;
 
 public:
-	Chain(double, int, int*, int*, int**, int***, int, int, double*, vector<missSnp>*, int***);
+	Chain(double, int, int*, int*, int**, int***, int, int, double*, vector<missSnp>*, int***, long);
 	~Chain();
 
 	vector<Graph*>* getGenealogy() {return genealogy;}

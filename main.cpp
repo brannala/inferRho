@@ -301,7 +301,7 @@ int main(int argc, char* argv[])
 		beta[ch] = 1.0/pow(1+deltaTemp, ch);
 		ofsLog<<"beta for chain "<<ch<<": "<<beta[ch]<<endl;
 
-		chains[ch] = new Chain(beta[ch], ngraphs, nseqs, nmarkers, phydis, seqmatrix, startint, endint, stafreq, missing, SNPs);
+		chains[ch] = new Chain(beta[ch], ngraphs, nseqs, nmarkers, phydis, seqmatrix, startint, endint, stafreq, missing, SNPs, seed+ch+1);
 
 		chains[ch]->setupMixingPar(deltaNode, dHap, dAnc, deltaHotsp, deltaHotspGlobal, deltaRhoBackg, deltaRhoBackgLambda, deltaTheta);
 	}
