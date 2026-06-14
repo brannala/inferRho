@@ -823,52 +823,74 @@ void Graph::insertNodeBtTwoNodes( Node* node1, Node* node2, Node* insertNode)
 	else{ if(insertNode->getleftA()==NULL) insertNode->setleftA(parent); else insertNode->setrightA(parent);}
 }
 
+// One active branch in the prior's lineage walk, carrying its (constant)
+// recombination length so the total can be maintained incrementally.
+struct BrEntry { Node* dec; Node* anc; double blen; };
+
+// Recombination "length" of one branch = dec's ancestral span on `side`,
+// integrated against the per-interval rate. (LEFT for tips/coalescences and
+// the leftA side of a recombination; RIGHT for the rightA side.)
+static double branchRholen(Node* dec, int side, double* rho, int* positions)
+{
+	int i1, i2;
+	if(side==LEFT) { i1=dec->getLeftStart();  i2=dec->getLeftEnd();  }
+	else           { i1=dec->getRightStart(); i2=dec->getRightEnd(); }
+	double r=0;
+	for(int i=i1; i<i2-1; i++) r += (positions[i+1]-positions[i])*rho[i]*PERMB;
+	return r;
+}
+
 double Graph::calculateLogprior(double* rho, int* positions)
 {
 	double logpr=0;
 	vector<Node*>::iterator vi;
-	vector<decAnc>::iterator ii;
+	vector<BrEntry>::iterator ii;
 
-	vector<decAnc> branches;
+	// rholen = total recombination length over all currently active branches.
+	// It is maintained incrementally: each branch's length is computed once at
+	// creation, added on insert and subtracted on removal — turning the old
+	// O(nodes * lineages * L) recompute into O(nodes * L).
+	vector<BrEntry> branches;
+	double rholen = 0;
 	for(vi=NodesVector.begin(); vi!=NodesVector.begin()+numTips; vi++)
-	{ decAnc abr; abr.dec=(*vi); abr.anc=(*vi)->getAnc(); branches.push_back(abr);}
+	{
+		BrEntry abr; abr.dec=(*vi); abr.anc=(*vi)->getAnc();
+		abr.blen = branchRholen(abr.dec, LEFT, rho, positions);   // tip: LEFT (full material)
+		rholen += abr.blen;
+		branches.push_back(abr);
+	}
 
 	int lin=numTips;
 	for(vi=NodesVector.begin()+numTips; vi!=NodesVector.end(); vi++)
 	{
-		double rholen=0;
-		for(ii=branches.begin(); ii!=branches.end(); ii++)
+#ifdef RHOLEN_VERIFY
 		{
-			if((*ii).dec->isRec() && (*ii).dec->getleftA()->getID()==(*ii).dec->getrightA()->getID())//isloop
+			// Independent recompute via the original O(lineages*L) algorithm,
+			// asserting the incremental running total agrees (to FP tolerance).
+			double chk=0;
+			for(ii=branches.begin(); ii!=branches.end(); ii++)
 			{
-				ALLELE* hap = (*ii).dec->getAncLocs(LEFT);
-				int index1 = (*ii).dec->getLeftStart();
-				int index2 = (*ii).dec->getLeftEnd();
-				for(int i=index1; i<index2-1; i++)
-					rholen += (positions[i+1]-positions[i])*rho[i]*PERMB;
-
-				hap = (*ii).dec->getAncLocs(RIGHT);
-				index1 = (*ii).dec->getRightStart();
-				index2 = (*ii).dec->getRightEnd();
-				for(int i=index1; i<index2-1; i++)
-					rholen += (positions[i+1]-positions[i])*rho[i]*PERMB;
-
-				ii++;
-				assert((*ii).dec->getID()==(*(ii-1)).dec->getID());
+				if((*ii).dec->isRec() && (*ii).dec->getleftA()->getID()==(*ii).dec->getrightA()->getID())
+				{
+					int a1=(*ii).dec->getLeftStart(),  a2=(*ii).dec->getLeftEnd();
+					for(int i=a1;i<a2-1;i++) chk += (positions[i+1]-positions[i])*rho[i]*PERMB;
+					a1=(*ii).dec->getRightStart(); a2=(*ii).dec->getRightEnd();
+					for(int i=a1;i<a2-1;i++) chk += (positions[i+1]-positions[i])*rho[i]*PERMB;
+					ii++;
+				}
+				else
+				{
+					int a1,a2;
+					if(!(*ii).dec->isRec() || (*ii).dec->getleftA()->getID()==(*ii).anc->getID())
+					{ a1=(*ii).dec->getLeftStart(); a2=(*ii).dec->getLeftEnd(); }
+					else { a1=(*ii).dec->getRightStart(); a2=(*ii).dec->getRightEnd(); }
+					for(int i=a1;i<a2-1;i++) chk += (positions[i+1]-positions[i])*rho[i]*PERMB;
+				}
 			}
-			else
-			{
-				ALLELE* hap;
-				int index1, index2;
-
-				if(!(*ii).dec->isRec() || (*ii).dec->getleftA()->getID()==(*ii).anc->getID())
-				{hap = (*ii).dec->getAncLocs(LEFT); index1=(*ii).dec->getLeftStart(); index2=(*ii).dec->getLeftEnd();}
-				else{hap = (*ii).dec->getAncLocs(RIGHT); index1=(*ii).dec->getRightStart(); index2=(*ii).dec->getRightEnd();}
-				assert(index1>=0 && index1<=numLoci && index2>=0 && index2<=numLoci);
-
-				for(int i=index1; i<index2-1; i++) rholen += (positions[i+1]-positions[i])*rho[i]*PERMB;
-			}
+			double denom = fabs(chk)>1.0 ? fabs(chk) : 1.0;
+			assert(fabs(chk - rholen) <= 1e-6*denom);
 		}
+#endif
 		assert(lin==(int)branches.size());
 
 		if((*vi)->isCoal())
@@ -880,9 +902,11 @@ double Graph::calculateLogprior(double* rho, int* positions)
 			for(int i=0; i<2; i++)
 			{
 				for(ii=branches.begin(); ii!=branches.end(); ii++)
-				{ if((*ii).anc->getID()==(*vi)->getID()) {branches.erase(ii); nerase++; break; } }
+				{ if((*ii).anc->getID()==(*vi)->getID()) {rholen-=(*ii).blen; branches.erase(ii); nerase++; break; } }
 			}
-			decAnc abr; abr.dec=(*vi); abr.anc=(*vi)->getAnc(); branches.push_back(abr);
+			BrEntry abr; abr.dec=(*vi); abr.anc=(*vi)->getAnc();
+			abr.blen=branchRholen(abr.dec, LEFT, rho, positions);   // coalescence: LEFT
+			rholen+=abr.blen; branches.push_back(abr);
 			if(nerase!=2){ printGraph(); cout<<(*vi)->getID()<<"\t"<<(*vi)->getTime()<<endl; exit(1); }
 			lin--;
 		}
@@ -916,11 +940,14 @@ double Graph::calculateLogprior(double* rho, int* positions)
 			}
 			logpr += log(rholeni/rholen * 1.0/len);
 
-			//update branches
+			//update branches: remove the incoming lineage, add the two recombinant
+			//lineages (leftA side -> LEFT material, rightA side -> RIGHT material).
 			for(ii=branches.begin(); ii!=branches.end(); ii++)
-			{ if((*ii).anc->getID()==(*vi)->getID()) {branches.erase(ii); break;} }
-			decAnc abr1; abr1.dec=(*vi); abr1.anc=(*vi)->getleftA(); branches.push_back(abr1);
-			decAnc abr2; abr2.dec=(*vi); abr2.anc=(*vi)->getrightA(); branches.push_back(abr2);
+			{ if((*ii).anc->getID()==(*vi)->getID()) {rholen-=(*ii).blen; branches.erase(ii); break;} }
+			BrEntry abr1; abr1.dec=(*vi); abr1.anc=(*vi)->getleftA();
+			abr1.blen=branchRholen(abr1.dec, LEFT, rho, positions);  rholen+=abr1.blen; branches.push_back(abr1);
+			BrEntry abr2; abr2.dec=(*vi); abr2.anc=(*vi)->getrightA();
+			abr2.blen=branchRholen(abr2.dec, RIGHT, rho, positions); rholen+=abr2.blen; branches.push_back(abr2);
 			lin++;
 		}
 
