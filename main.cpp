@@ -44,6 +44,7 @@ void usage()
 	cout<<"         -seed x      Seed. Default seed is set based on system time."<<endl;
 	cout<<"         -mcFile 0    Read in mcmc file. Default is 0."<<endl;
 	cout<<"         -screenO     Screen ouput. Default is every 10 iterations."<<endl;
+	cout<<"         -demo 1      Demo mode: use -adjIter/-iter as given (skip the 5000/1000000 floors). Not for real inference."<<endl;
 	exit(1);
 }
 
@@ -64,6 +65,7 @@ void parseOptions(int argc, char* argv[], int& adjIter, int& iter, double& dNode
 	seed = time(NULL);
 	mcFile = 0;
 	screenO = 20;
+	int demo = 0;   // -demo 1 : honour small -adjIter/-iter (skip the production floors) for quick demos
 
 	//check inputfile
 	ifstream ifs;
@@ -92,12 +94,20 @@ void parseOptions(int argc, char* argv[], int& adjIter, int& iter, double& dNode
 		else if(op.compare("-seed")==0) seed = atoi(argv[i+1]);
 		else if(op.compare("-mcFile")==0) mcFile = atoi(argv[i+1]);
 		else if(op.compare("-screenO")==0) screenO = atoi(argv[i+1]);
+		else if(op.compare("-demo")==0) demo = atoi(argv[i+1]);
 		else{ cout<<"Unrecognized option. Exit."<<endl; exit(0);}
 	}
 
 	//simple option checking
-	if(adjIter<5000) {cout<<"# adjusting iterations is set to be 5000."<<endl; adjIter=5000;}
-	if(iter<1000000) {cout<<"# sampling iterations is set to be 1000000."<<endl; iter=1000000;}
+	if(demo)
+	{
+		cout<<"# demo mode: iteration floors disabled; -adjIter/-iter used as given (NOT for real inference)."<<endl;
+	}
+	else
+	{
+		if(adjIter<5000) {cout<<"# adjusting iterations is set to be 5000."<<endl; adjIter=5000;}
+		if(iter<1000000) {cout<<"# sampling iterations is set to be 1000000."<<endl; iter=1000000;}
+	}
 	if(nChains<=0) {cout<<"# chains is set to be 1."<<endl; nChains=1;}
 	if(nChains>20) {cout<<"Warning: larger numbers of chain will slow down the program."<<endl;}
 	if(dTemp<0) {cout<<"dTemp has to be >=0. It is set to be 0.05."<<endl; dTemp=0.05;}
